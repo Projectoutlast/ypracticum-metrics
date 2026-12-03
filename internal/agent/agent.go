@@ -51,11 +51,11 @@ func New(
 	reportInterval := _defaultReportInterval
 
 	if cfg.Agent.PollInterval > 0 {
-		pollInterval = cfg.Agent.PollInterval
+		pollInterval = time.Duration(cfg.Agent.PollInterval) * time.Second
 	}
 
 	if cfg.Agent.ReportInterval > 0 {
-		reportInterval = cfg.Agent.ReportInterval
+		reportInterval = time.Duration(cfg.Agent.ReportInterval) * time.Second
 	}
 
 	return &Agent{
