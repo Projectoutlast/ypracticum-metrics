@@ -9,7 +9,7 @@ import (
 type Repository interface {
 	GetByID(ctx context.Context, id string) (*models.Metrics, error)
 	GetAll(ctx context.Context) map[string]*models.Metrics
-	Update(ctx context.Context, metric *models.Metrics)
+	Update(ctx context.Context, metric *models.Metrics) models.Metrics
 }
 
 type UseCase struct {
@@ -28,6 +28,6 @@ func (uc *UseCase) GetByID(ctx context.Context, id string) (*models.Metrics, err
 	return uc.repo.GetByID(ctx, id)
 }
 
-func (uc *UseCase) Update(ctx context.Context, metric *models.Metrics) {
-	uc.repo.Update(ctx, metric)
+func (uc *UseCase) Update(ctx context.Context, metric *models.Metrics) models.Metrics {
+	return uc.repo.Update(ctx, metric)
 }
