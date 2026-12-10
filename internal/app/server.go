@@ -42,7 +42,7 @@ func initUseCases() *useCases {
 
 func initServer(cfg *config.Config, l logger.Interface, uc *useCases) server {
 	httpServer := httpserver.New(l,
-		httpserver.WithAddr(cfg.HTTP.Addr),
+		httpserver.WithAddr(cfg.HTTP.HTTPAddr),
 	)
 
 	restapi.NewRouter(httpServer.Mux, uc.m, l)

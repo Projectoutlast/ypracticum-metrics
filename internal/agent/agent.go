@@ -1,10 +1,11 @@
 package agent
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
-	"strconv"
 	"time"
 
 	"github.com/Projectoutlast/ypracticum-metrics/internal/config"
@@ -51,11 +52,11 @@ func New(
 	reportInterval := _defaultReportInterval
 
 	if cfg.Agent.PollInterval > 0 {
-		pollInterval = cfg.Agent.PollInterval
+		pollInterval = time.Duration(cfg.Agent.PollInterval) * time.Second
 	}
 
 	if cfg.Agent.ReportInterval > 0 {
-		reportInterval = cfg.Agent.ReportInterval
+		reportInterval = time.Duration(cfg.Agent.ReportInterval) * time.Second
 	}
 
 	return &Agent{
@@ -127,10 +128,7 @@ func (a *Agent) update(ctx context.Context) error {
 	m := a.m.Get(ctx)
 
 	for _, v := range m {
-		var (
-			value string
-			sent  int64
-		)
+		var sent int64
 
 		switch v.MType {
 		case models.Counter:
@@ -139,30 +137,31 @@ func (a *Agent) update(ctx context.Context) error {
 			}
 
 			sent = *v.Delta
-			value = strconv.FormatInt(sent, 10)
 		case models.Gauge:
 			if v.Value == nil {
 				continue
 			}
-
-			value = strconv.FormatFloat(*v.Value, 'f', -1, 64)
 		default:
 			continue
 		}
 
-		url := fmt.Sprintf(
-			"http://%s/update/%s/%s/%s",
-			a.serverAddr, v.MType, v.ID, value,
-		)
+		url := fmt.Sprintf("http://%s/update", a.serverAddr)
 
-		req, err := http.NewRequest(http.MethodPost, url, nil)
+		data, err := json.Marshal(v)
+		if err != nil {
+			a.logger.Error("agent - update - json.Marshal: ", "error", err)
+
+			return err
+		}
+
+		req, err := http.NewRequest(http.MethodPost, url, bytes.NewBuffer(data))
 		if err != nil {
 			a.logger.Error("agent - update - http.NewRequest: ", "error", err)
 
 			return err
 		}
 
-		req.Header.Set("Content-Type", "text/plain")
+		req.Header.Set("Content-Type", "application/json")
 
 		resp, err := a.Client.Do(req)
 		if err != nil {
