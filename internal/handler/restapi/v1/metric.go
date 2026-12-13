@@ -1,6 +1,7 @@
 package v1
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -47,6 +48,61 @@ func (r *V1) getMetric(w http.ResponseWriter, req *http.Request) {
 
 	if _, err := w.Write([]byte(res)); err != nil {
 		r.l.Error("v1 - getMetric - w.Write: ", "error", err)
+	}
+}
+
+func (r *V1) metric(w http.ResponseWriter, req *http.Request) {
+	var m models.Metrics
+
+	dec := json.NewDecoder(req.Body)
+
+	if err := dec.Decode(&m); err != nil {
+		r.l.Error("v1 - metric - dec.Decode: ", "error", err)
+
+		w.WriteHeader(http.StatusBadRequest)
+
+		return
+	}
+
+	if err := m.Validate(); err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+
+		return
+	}
+
+	res, err := r.m.GetByID(req.Context(), m.ID)
+	if err != nil {
+		if errors.Is(err, models.ErrMetricNotFound) {
+			w.WriteHeader(http.StatusNotFound)
+
+			return
+		}
+
+		r.l.Error("v1 - metric - r.m.GetByID: ", "error", err)
+
+		w.WriteHeader(http.StatusInternalServerError)
+
+		return
+	}
+
+	if res.MType != m.MType {
+		w.WriteHeader(http.StatusNotFound)
+
+		return
+	}
+
+	data, err := json.Marshal(res)
+	if err != nil {
+		r.l.Error("v1 - writeMetric - json.Marshal: ", "error", err)
+
+		w.WriteHeader(http.StatusInternalServerError)
+
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	if _, err := w.Write(data); err != nil {
+		r.l.Error("v1 - writeMetric - w.Write: ", "error", err)
 	}
 }
 

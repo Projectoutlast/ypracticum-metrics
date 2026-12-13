@@ -2,50 +2,69 @@ package config
 
 import (
 	"flag"
-	"time"
+
+	"github.com/caarlos0/env/v11"
 )
 
 type (
 	Config struct {
-		HTTP  http
+		HTTP  server
 		Agent agent
 	}
 
-	http struct {
-		Addr string
+	server struct {
+		HTTPAddr string `env:"ADDRESS"`
 	}
 
 	agent struct {
-		ServerAddr     string
-		ReportInterval time.Duration
-		PollInterval   time.Duration
+		ServerAddr     string `env:"ADDRESS"`
+		ReportInterval int    `env:"REPORT_INTERVAL"`
+		PollInterval   int    `env:"POLL_INTERVAL"`
 	}
 )
 
-func GetServerConfig() *Config {
-	addr := flag.String("a", "localhost:8080", "адрес HTTP сервера")
+func GetServerConfig() (*Config, error) {
+	var cfg Config
+
+	if err := env.Parse(&cfg); err != nil {
+		return nil, err
+	}
+
+	flagAddr := flag.String("a", "localhost:8080", "адрес HTTP сервера")
 
 	flag.Parse()
 
-	return &Config{
-		HTTP: http{
-			Addr: *addr,
-		},
+	if cfg.HTTP.HTTPAddr == "" {
+		cfg.HTTP.HTTPAddr = *flagAddr
 	}
+
+	return &cfg, nil
 }
 
-func GetAgentConfig() *Config {
-	addr := flag.String("a", "localhost:8080", "адрес HTTP эндпоинта сервера сбора метрик")
-	reportInterval := flag.Int("r", 10, "частота отправки метрик на сервер")
-	pollInterval := flag.Int("p", 2, "частота опроса метрик")
+func GetAgentConfig() (*Config, error) {
+	var cfg Config
+
+	if err := env.Parse(&cfg); err != nil {
+		return nil, err
+	}
+
+	flagAddr := flag.String("a", "localhost:8080", "адрес HTTP эндпоинта сервера сбора метрик")
+	flagReportInterval := flag.Int("r", 10, "частота отправки метрик на сервер")
+	flagPollInterval := flag.Int("p", 2, "частота опроса метрик")
 
 	flag.Parse()
 
-	return &Config{
-		Agent: agent{
-			ServerAddr:     *addr,
-			ReportInterval: time.Duration(*reportInterval) * time.Second,
-			PollInterval:   time.Duration(*pollInterval) * time.Second,
-		},
+	if cfg.Agent.ServerAddr == "" {
+		cfg.Agent.ServerAddr = *flagAddr
 	}
+
+	if cfg.Agent.ReportInterval == 0 {
+		cfg.Agent.ReportInterval = *flagReportInterval
+	}
+
+	if cfg.Agent.PollInterval == 0 {
+		cfg.Agent.PollInterval = *flagPollInterval
+	}
+
+	return &cfg, nil
 }

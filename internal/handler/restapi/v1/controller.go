@@ -10,7 +10,7 @@ import (
 type Metric interface {
 	Get(ctx context.Context) map[string]*models.Metrics
 	GetByID(ctx context.Context, id string) (*models.Metrics, error)
-	Update(ctx context.Context, metric *models.Metrics)
+	Update(ctx context.Context, metric *models.Metrics) models.Metrics
 }
 
 type V1 struct {

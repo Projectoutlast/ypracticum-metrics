@@ -26,7 +26,8 @@ func (r *Repo) GetByID(ctx context.Context, id string) (*models.Metrics, error) 
 		return nil, models.ErrMetricNotFound
 	}
 
-	return m, nil
+	snapshot := *m
+	return &snapshot, nil
 }
 
 func (r *Repo) GetAll(ctx context.Context) map[string]*models.Metrics {
@@ -40,7 +41,7 @@ func (r *Repo) GetAll(ctx context.Context) map[string]*models.Metrics {
 	return res
 }
 
-func (r *Repo) Update(ctx context.Context, metric *models.Metrics) {
+func (r *Repo) Update(ctx context.Context, metric *models.Metrics) models.Metrics {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -48,7 +49,7 @@ func (r *Repo) Update(ctx context.Context, metric *models.Metrics) {
 	if !ok {
 		r.db[metric.ID] = metric
 
-		return
+		return *metric
 	}
 
 	switch m.MType {
@@ -62,7 +63,7 @@ func (r *Repo) Update(ctx context.Context, metric *models.Metrics) {
 		m.Value = metric.Value
 	}
 
-	r.db[metric.ID] = m
+	return *m
 }
 
 func (r *Repo) Collect(ctx context.Context, metrics map[string]*models.Metrics) {
