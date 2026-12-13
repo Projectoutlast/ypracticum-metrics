@@ -12,6 +12,7 @@ func NewRouter(mux *chi.Mux, m v1.Metric, l logger.Interface) {
 	mdlwr := middleware.New(l)
 
 	mux.Use(mdlwr.RequestLogger)
+	mux.Use(mdlwr.GzipHandle)
 
 	v1.NewRoutes(mux, m, l)
 }

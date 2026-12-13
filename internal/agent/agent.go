@@ -154,14 +154,22 @@ func (a *Agent) update(ctx context.Context) error {
 			return err
 		}
 
-		req, err := http.NewRequest(http.MethodPost, url, bytes.NewBuffer(data))
+		gzipData, err := compress(data)
 		if err != nil {
-			a.logger.Error("agent - update - http.NewRequest: ", "error", err)
+			a.logger.Error("agent - update - compress: ", "error", err)
+
+			return err
+		}
+
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewBuffer(gzipData))
+		if err != nil {
+			a.logger.Error("agent - update - http.NewRequestWithContext: ", "error", err)
 
 			return err
 		}
 
 		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Content-Encoding", "gzip")
 
 		resp, err := a.Client.Do(req)
 		if err != nil {
