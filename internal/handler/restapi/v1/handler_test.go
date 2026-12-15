@@ -30,7 +30,9 @@ func TestJSONMetricRoutes(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			mux := chi.NewRouter()
-			NewRoutes(mux, metric.New(metricrepo.New()), logger.New(""))
+			mRepo, _ := metricrepo.New("", false)
+
+			NewRoutes(mux, metric.New(mRepo, "", false), logger.New(""))
 
 			post := func(path, body string) *httptest.ResponseRecorder {
 				t.Helper()
@@ -60,8 +62,8 @@ func (f *fakeMetricUC) Get(ctx context.Context) map[string]*models.Metrics {
 	return nil
 }
 
-func (f *fakeMetricUC) Update(ctx context.Context, metric *models.Metrics) models.Metrics {
-	return *metric
+func (f *fakeMetricUC) Update(ctx context.Context, metric *models.Metrics) (models.Metrics, error) {
+	return *metric, nil
 }
 
 func (f *fakeMetricUC) GetByID(ctx context.Context, id string) (*models.Metrics, error) {

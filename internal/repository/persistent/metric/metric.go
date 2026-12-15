@@ -2,19 +2,73 @@ package metric
 
 import (
 	"context"
-	"maps"
+	"encoding/json"
+	"errors"
+	"os"
 	"sync"
 
 	models "github.com/Projectoutlast/ypracticum-metrics/internal/model"
 )
 
 type Repo struct {
-	db map[string]*models.Metrics
-	mu sync.Mutex
+	db     map[string]*models.Metrics
+	mu     sync.Mutex
+	saveMu sync.Mutex
 }
 
-func New() *Repo {
-	return &Repo{db: make(map[string]*models.Metrics)}
+func New(filePath string, restore bool) (*Repo, error) {
+	repo := &Repo{db: make(map[string]*models.Metrics)}
+
+	if restore {
+		if err := repo.Restore(filePath); err != nil {
+			return nil, err
+		}
+	}
+
+	return repo, nil
+}
+
+func (r *Repo) Restore(filePath string) error {
+	data, err := os.ReadFile(filePath)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+
+		return err
+	}
+
+	var metrics []models.Metrics
+
+	if err := json.Unmarshal(data, &metrics); err != nil {
+		return err
+	}
+
+	res := make(map[string]*models.Metrics, len(metrics))
+
+	for _, m := range metrics {
+		r := &models.Metrics{ID: m.ID, MType: m.MType}
+
+		switch m.MType {
+		case models.Counter:
+			if m.Delta != nil {
+				res := *m.Delta
+
+				r.Delta = new(res)
+			}
+		case models.Gauge:
+			r.Value = m.Value
+		}
+
+		res[r.ID] = r
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.db = res
+
+	return nil
 }
 
 func (r *Repo) GetByID(ctx context.Context, id string) (*models.Metrics, error) {
@@ -36,7 +90,24 @@ func (r *Repo) GetAll(ctx context.Context) map[string]*models.Metrics {
 
 	res := make(map[string]*models.Metrics, len(r.db))
 
-	maps.Copy(res, r.db)
+	for k, v := range r.db {
+		if v == nil {
+			res[k] = nil
+			continue
+		}
+
+		metric := *v
+
+		if v.Delta != nil {
+			metric.Delta = new(*v.Delta)
+		}
+
+		if v.Value != nil {
+			metric.Value = new(*v.Value)
+		}
+
+		res[k] = &metric
+	}
 
 	return res
 }

@@ -2,6 +2,7 @@ package metric
 
 import (
 	"context"
+	"errors"
 
 	models "github.com/Projectoutlast/ypracticum-metrics/internal/model"
 )
@@ -10,14 +11,18 @@ type Repository interface {
 	GetByID(ctx context.Context, id string) (*models.Metrics, error)
 	GetAll(ctx context.Context) map[string]*models.Metrics
 	Update(ctx context.Context, metric *models.Metrics) models.Metrics
+	SaveToFile(ctx context.Context, filePath string) error
 }
 
 type UseCase struct {
 	repo Repository
+
+	filePath   string
+	saveToFile bool
 }
 
-func New(r Repository) *UseCase {
-	return &UseCase{repo: r}
+func New(r Repository, filePath string, saveToFile bool) *UseCase {
+	return &UseCase{repo: r, filePath: filePath, saveToFile: saveToFile}
 }
 
 func (uc *UseCase) Get(ctx context.Context) map[string]*models.Metrics {
@@ -28,6 +33,14 @@ func (uc *UseCase) GetByID(ctx context.Context, id string) (*models.Metrics, err
 	return uc.repo.GetByID(ctx, id)
 }
 
-func (uc *UseCase) Update(ctx context.Context, metric *models.Metrics) models.Metrics {
-	return uc.repo.Update(ctx, metric)
+func (uc *UseCase) Update(ctx context.Context, metric *models.Metrics) (models.Metrics, error) {
+	metrics := uc.repo.Update(ctx, metric)
+
+	if uc.saveToFile {
+		if err := uc.repo.SaveToFile(ctx, uc.filePath); err != nil {
+			return models.Metrics{}, errors.Join(err, models.ErrSaveToFile)
+		}
+	}
+
+	return metrics, nil
 }

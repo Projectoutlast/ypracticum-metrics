@@ -57,8 +57,6 @@ func (r *V1) metric(w http.ResponseWriter, req *http.Request) {
 	dec := json.NewDecoder(req.Body)
 
 	if err := dec.Decode(&m); err != nil {
-		r.l.Error("v1 - metric - dec.Decode: ", "error", err)
-
 		w.WriteHeader(http.StatusBadRequest)
 
 		return

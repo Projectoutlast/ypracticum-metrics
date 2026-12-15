@@ -59,6 +59,10 @@ func (m *Middleware) RequestLogger(h http.Handler) http.Handler {
 }
 
 func (r *loggingResponseWriter) Write(b []byte) (int, error) {
+	if r.respData.status == 0 {
+		r.WriteHeader(http.StatusOK)
+	}
+
 	size, err := r.ResponseWriter.Write(b)
 
 	r.respData.size += size

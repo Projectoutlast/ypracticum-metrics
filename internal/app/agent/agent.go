@@ -21,7 +21,7 @@ type useCases struct {
 }
 
 func RunAgent(cfg *config.Config) {
-	l := logger.New("debug")
+	l := logger.New(cfg.App.LogLevel)
 
 	uc := initUseCases()
 
@@ -36,10 +36,10 @@ func RunAgent(cfg *config.Config) {
 }
 
 func initUseCases() *useCases {
-	metricStore := metricRepo.New()
+	metricStore, _ := metricRepo.New("", false)
 
 	return &useCases{
 		c: collectorSvc.New(metricStore),
-		m: metricSvc.New(metricStore),
+		m: metricSvc.New(metricStore, "", false),
 	}
 }

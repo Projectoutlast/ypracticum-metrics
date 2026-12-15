@@ -82,6 +82,10 @@ func (r *gzipReader) Close() error {
 		return err
 	}
 
+	if err := r.ReadCloser.Close(); err != nil {
+		return err
+	}
+
 	return nil
 }
 
