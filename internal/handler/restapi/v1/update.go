@@ -2,6 +2,7 @@ package v1
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"slices"
 
@@ -31,7 +32,15 @@ func (r *V1) updateMetrics(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 
-	r.m.Update(req.Context(), m)
+	if _, err := r.m.Update(req.Context(), m); err != nil {
+		r.l.Error("v1 - updateMetrics - r.m.Update: ", "error", err)
+
+		if !errors.Is(err, models.ErrSaveToFile) {
+			w.WriteHeader(http.StatusInternalServerError)
+
+			return
+		}
+	}
 
 	w.WriteHeader(http.StatusOK)
 }
@@ -42,8 +51,6 @@ func (r *V1) update(w http.ResponseWriter, req *http.Request) {
 	dec := json.NewDecoder(req.Body)
 
 	if err := dec.Decode(&m); err != nil {
-		r.l.Error("v1 - update - dec.Decode: ", "error", err)
-
 		w.WriteHeader(http.StatusBadRequest)
 
 		return
@@ -70,8 +77,17 @@ func (r *V1) update(w http.ResponseWriter, req *http.Request) {
 		}
 	}
 
-	updated := r.m.Update(req.Context(), &m)
-	
+	updated, err := r.m.Update(req.Context(), &m)
+	if err != nil {
+		r.l.Error("v1 - writeMetric - r.m.Update: ", "error", err)
+
+		if !errors.Is(err, models.ErrSaveToFile) {
+			w.WriteHeader(http.StatusInternalServerError)
+
+			return
+		}
+	}
+
 	data, err := json.Marshal(updated)
 	if err != nil {
 		r.l.Error("v1 - writeMetric - json.Marshal: ", "error", err)

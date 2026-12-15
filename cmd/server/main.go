@@ -13,5 +13,7 @@ func main() {
 		log.Fatal(err)
 	}
 
-	app.RunServer(cfg)
+	if err := app.RunServer(cfg); err != nil {
+		log.Fatal(err)
+	}
 }
