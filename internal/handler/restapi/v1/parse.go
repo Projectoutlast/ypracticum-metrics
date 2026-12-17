@@ -2,6 +2,7 @@ package v1
 
 import (
 	"errors"
+	"math"
 	"strconv"
 
 	models "github.com/Projectoutlast/ypracticum-metrics/internal/model"
@@ -22,6 +23,10 @@ func parseMetricValue(mType, value, name string) (*models.Metrics, error) {
 		parsed, err := strconv.ParseFloat(value, 64)
 		if err != nil {
 			return nil, err
+		}
+
+		if math.IsNaN(parsed) || math.IsInf(parsed, 0) {
+			return nil, errors.New("gauge value must be finite")
 		}
 
 		m.Value = new(parsed)
