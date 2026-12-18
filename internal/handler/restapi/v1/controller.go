@@ -13,7 +13,12 @@ type Metric interface {
 	Update(ctx context.Context, metric *models.Metrics) (models.Metrics, error)
 }
 
+type Pinger interface {
+	Ping(ctx context.Context) error
+}
+
 type V1 struct {
 	m Metric
+	p Pinger
 	l logger.Interface
 }

@@ -9,9 +9,10 @@ import (
 
 type (
 	Config struct {
-		App   app
-		HTTP  server
-		Agent agent
+		App      app
+		HTTP     server
+		Agent    agent
+		Dadabase db
 	}
 
 	app struct {
@@ -30,6 +31,10 @@ type (
 		ReportInterval int    `env:"REPORT_INTERVAL"`
 		PollInterval   int    `env:"POLL_INTERVAL"`
 	}
+
+	db struct {
+		DSN string `env:"DATABASE_DSN"`
+	}
 )
 
 func GetServerConfig() (*Config, error) {
@@ -44,6 +49,7 @@ func GetServerConfig() (*Config, error) {
 	flagStoreInterval := flag.Int("i", 300, "Интервал в секундах, по истечении которого текущие показания сервера сохраняются на диск")
 	flagFileStoragePath := flag.String("f", "metrics", "Путь до файла, куда сохраняются текущие значения метрик")
 	flagRestore := flag.Bool("r", false, "значение определяющее, следует ли загружать значения из указанного файла при старте сервера.")
+	flagDBDSN := flag.String("d", "", "строка адреса подключения к БД")
 
 	flag.Parse()
 
@@ -65,6 +71,10 @@ func GetServerConfig() (*Config, error) {
 
 	if _, ok := os.LookupEnv("RESTORE"); !ok {
 		cfg.HTTP.Restore = *flagRestore
+	}
+
+	if _, ok := os.LookupEnv("DATABASE_DSN"); !ok {
+		cfg.Dadabase.DSN = *flagDBDSN
 	}
 
 	return &cfg, nil

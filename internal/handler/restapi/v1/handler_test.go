@@ -32,7 +32,7 @@ func TestJSONMetricRoutes(t *testing.T) {
 			mux := chi.NewRouter()
 			mRepo, _ := metricrepo.New("", false)
 
-			NewRoutes(mux, metric.New(mRepo, "", false), logger.New(""))
+			NewRoutes(mux, metric.New(mRepo, "", false), nil, logger.New(""))
 
 			post := func(path, body string) *httptest.ResponseRecorder {
 				t.Helper()
