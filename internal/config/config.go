@@ -47,7 +47,7 @@ func GetServerConfig() (*Config, error) {
 	flagLogLevel := flag.String("l", "debug", "уровень логирования")
 	flagAddr := flag.String("a", "localhost:8080", "адрес HTTP сервера")
 	flagStoreInterval := flag.Int("i", 300, "Интервал в секундах, по истечении которого текущие показания сервера сохраняются на диск")
-	flagFileStoragePath := flag.String("f", "metrics", "Путь до файла, куда сохраняются текущие значения метрик")
+	flagFileStoragePath := flag.String("f", "", "Путь до файла, куда сохраняются текущие значения метрик")
 	flagRestore := flag.Bool("r", false, "значение определяющее, следует ли загружать значения из указанного файла при старте сервера.")
 	flagDBDSN := flag.String("d", "", "строка адреса подключения к БД")
 
@@ -91,6 +91,7 @@ func GetAgentConfig() (*Config, error) {
 	flagAddr := flag.String("a", "localhost:8080", "адрес HTTP эндпоинта сервера сбора метрик")
 	flagReportInterval := flag.Int("r", 10, "частота отправки метрик на сервер")
 	flagPollInterval := flag.Int("p", 2, "частота опроса метрик")
+	flagDBDSN := flag.String("d", "", "строка адреса подключения к БД")
 
 	flag.Parse()
 
@@ -110,5 +111,17 @@ func GetAgentConfig() (*Config, error) {
 		cfg.Agent.PollInterval = *flagPollInterval
 	}
 
+	if _, ok := os.LookupEnv("DATABASE_DSN"); !ok {
+		cfg.Dadabase.DSN = *flagDBDSN
+	}
+
 	return &cfg, nil
+}
+
+func (c *Config) UsePostgres() bool {
+	return c.Dadabase.DSN != ""
+}
+
+func (c *Config) UseFileStorage() bool {
+	return !c.UsePostgres() && c.HTTP.FileStoragePath != ""
 }

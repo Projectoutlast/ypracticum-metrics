@@ -9,8 +9,9 @@ import (
 )
 
 type Repository interface {
-	Collect(ctx context.Context, metrics map[string]*models.Metrics)
-	Consume(ctx context.Context, id string, sent int64)
+	Collect(ctx context.Context, metrics map[string]*models.Metrics) error
+	Consume(ctx context.Context, id string, sent int64) error
+	GetAll(ctx context.Context) (map[string]*models.Metrics, error)
 }
 
 type UseCase struct {
@@ -21,16 +22,18 @@ func New(repo Repository) *UseCase {
 	return &UseCase{repo: repo}
 }
 
+func (uc *UseCase) Get(ctx context.Context) (map[string]*models.Metrics, error) {
+	return uc.repo.GetAll(ctx)
+}
+
 func (uc *UseCase) Collect(ctx context.Context) error {
 	newMetrics := collectMetrics()
 
-	uc.repo.Collect(ctx, newMetrics)
-
-	return nil
+	return uc.repo.Collect(ctx, newMetrics)
 }
 
-func (uc *UseCase) Consume(ctx context.Context, id string, sent int64) {
-	uc.repo.Consume(ctx, id, sent)
+func (uc *UseCase) Consume(ctx context.Context, id string, sent int64) error {
+	return uc.repo.Consume(ctx, id, sent)
 }
 
 func collectMetrics() map[string]*models.Metrics {

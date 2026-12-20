@@ -13,5 +13,7 @@ func main() {
 		log.Fatal(err)
 	}
 
-	agent.RunAgent(cfg)
+	if err := agent.RunAgent(cfg); err != nil {
+		log.Fatal(err)
+	}
 }

@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	models "github.com/Projectoutlast/ypracticum-metrics/internal/model"
-	metricrepo "github.com/Projectoutlast/ypracticum-metrics/internal/repository/persistent/metric"
+	metricrepo "github.com/Projectoutlast/ypracticum-metrics/internal/repository/memory/metric"
 	"github.com/Projectoutlast/ypracticum-metrics/internal/service/metric"
 	"github.com/Projectoutlast/ypracticum-metrics/pkg/logger"
 	"github.com/go-chi/chi/v5"
@@ -58,8 +58,8 @@ func TestJSONMetricRoutes(t *testing.T) {
 	}
 }
 
-func (f *fakeMetricUC) Get(ctx context.Context) map[string]*models.Metrics {
-	return nil
+func (f *fakeMetricUC) Get(ctx context.Context) (map[string]*models.Metrics, error) {
+	return nil, nil
 }
 
 func (f *fakeMetricUC) Update(ctx context.Context, metric *models.Metrics) (models.Metrics, error) {
