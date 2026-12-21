@@ -8,12 +8,17 @@ import (
 )
 
 type Metric interface {
-	Get(ctx context.Context) map[string]*models.Metrics
+	Get(ctx context.Context) (map[string]*models.Metrics, error)
 	GetByID(ctx context.Context, id string) (*models.Metrics, error)
 	Update(ctx context.Context, metric *models.Metrics) (models.Metrics, error)
 }
 
+type Pinger interface {
+	Ping(ctx context.Context) error
+}
+
 type V1 struct {
 	m Metric
+	p Pinger
 	l logger.Interface
 }

@@ -1,10 +1,22 @@
 package v1
 
-import "net/http"
+import (
+	"context"
+	"net/http"
+	"time"
+)
 
 func (r *V1) ping(w http.ResponseWriter, req *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
+	ctx, cancel := context.WithTimeout(req.Context(), 5*time.Second)
+	defer cancel()
 
-	w.Write([]byte(`{"status": "ok"}`))
+	if err := r.p.Ping(ctx); err != nil {
+		r.l.Error("v1 - ping - r.p.Ping: ", "error", err)
+
+		w.WriteHeader(http.StatusInternalServerError)
+
+		return
+	}
+
+	w.WriteHeader(http.StatusOK)
 }

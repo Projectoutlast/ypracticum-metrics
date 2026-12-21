@@ -105,7 +105,14 @@ func (r *V1) metric(w http.ResponseWriter, req *http.Request) {
 }
 
 func (r *V1) metrics(w http.ResponseWriter, req *http.Request) {
-	m := r.m.Get(req.Context())
+	m, err := r.m.Get(req.Context())
+	if err != nil {
+		r.l.Error("v1 - metrics - r.m.Get: ", "error", err)
+
+		w.WriteHeader(http.StatusInternalServerError)
+
+		return
+	}
 
 	var res []string
 

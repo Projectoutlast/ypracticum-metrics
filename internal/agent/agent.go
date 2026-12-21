@@ -21,11 +21,8 @@ const (
 
 type Collector interface {
 	Collect(ctx context.Context) error
-	Consume(ctx context.Context, id string, sent int64)
-}
-
-type Metric interface {
-	Get(ctx context.Context) map[string]*models.Metrics
+	Consume(ctx context.Context, id string, sent int64) error
+	Get(ctx context.Context) (map[string]*models.Metrics, error)
 }
 
 type Agent struct {
@@ -38,7 +35,6 @@ type Agent struct {
 
 	c      Collector
 	logger logger.Interface
-	m      Metric
 }
 
 func New(
@@ -46,7 +42,6 @@ func New(
 	client *httpclient.HTTPClient,
 	l logger.Interface,
 	c Collector,
-	m Metric,
 ) *Agent {
 	pollInterval := _defaultPollInterval
 	reportInterval := _defaultReportInterval
@@ -66,7 +61,6 @@ func New(
 		reportInterval: reportInterval,
 		c:              c,
 		logger:         l,
-		m:              m,
 	}
 }
 
@@ -125,7 +119,10 @@ func (a *Agent) collect(ctx context.Context) error {
 }
 
 func (a *Agent) update(ctx context.Context) error {
-	m := a.m.Get(ctx)
+	m, err := a.c.Get(ctx)
+	if err != nil {
+		return fmt.Errorf("agent - update - a.m.Get: %w", err)
+	}
 
 	for _, v := range m {
 		var sent int64
@@ -187,7 +184,9 @@ func (a *Agent) update(ctx context.Context) error {
 		}
 
 		if v.MType == models.Counter {
-			a.c.Consume(ctx, v.ID, sent)
+			if err := a.c.Consume(ctx, v.ID, sent); err != nil {
+				return fmt.Errorf("agent - update - a.c.Consume: %w", err)
+			}
 		}
 	}
 

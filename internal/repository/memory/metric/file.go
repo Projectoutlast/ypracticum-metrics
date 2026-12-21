@@ -3,6 +3,7 @@ package metric
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 
@@ -13,7 +14,10 @@ func (r *Repo) SaveToFile(ctx context.Context, filePath string) error {
 	r.saveMu.Lock()
 	defer r.saveMu.Unlock()
 
-	metricsMap := r.GetAll(ctx)
+	metricsMap, err := r.GetAll(ctx)
+	if err != nil {
+		return fmt.Errorf("MemoryMetricRepo - SaveToFile - r.GetAll: %w", err)
+	}
 
 	metrics := make([]models.Metrics, 0, len(metricsMap))
 
