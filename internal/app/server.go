@@ -1,9 +1,12 @@
 package app
 
 import (
+	"context"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
+	"time"
 
 	"github.com/Projectoutlast/ypracticum-metrics/internal/config"
 	"github.com/Projectoutlast/ypracticum-metrics/internal/handler/restapi"
@@ -21,28 +24,71 @@ type server struct {
 	http *httpserver.Server
 }
 
-func RunServer(cfg *config.Config) {
-	l := logger.New("debug")
+func RunServer(cfg *config.Config) error {
+	l := logger.New(cfg.App.LogLevel)
 
-	uc := initUseCases()
+	metricRepo, err := metric.New(cfg.HTTP.FileStoragePath, cfg.HTTP.Restore)
+	if err != nil {
+		return err
+	}
+
+	uc := initUseCases(cfg, metricRepo)
 
 	s := initServer(cfg, l, uc)
 	s.startServer()
 
+	ctx, cancel := context.WithCancel(context.Background())
+
+	wg := sync.WaitGroup{}
+
+	if cfg.HTTP.StoreInterval > 0 {
+		wg.Go(func() {
+			t := time.NewTicker(time.Duration(cfg.HTTP.StoreInterval) * time.Second)
+			defer t.Stop()
+
+			for {
+				select {
+				case <-ctx.Done():
+					l.Debug("server - RunServer - ctx.Done: context done")
+					return
+				case <-t.C:
+					if err := metricRepo.SaveToFile(ctx, cfg.HTTP.FileStoragePath); err != nil {
+						l.Error("server - RunServer - metricRepo.SaveToFile: ", "error", err)
+						continue
+					}
+
+					l.Info("server - RunServer - metricRepo.SaveToFile: success")
+				}
+			}
+		})
+	}
+
 	waitForShutdown(s, l)
+
+	cancel()
+
+	wg.Wait()
+
+	if cfg.HTTP.StoreInterval > 0 {
+		if err := metricRepo.SaveToFile(ctx, cfg.HTTP.FileStoragePath); err != nil {
+			l.Error("server - RunServer - metricRepo.SaveToFile(after wg.Wait()): ", "error", err)
+
+			return err
+		}
+	}
+
+	return nil
 }
 
-func initUseCases() *useCases {
-	metricRepo := metric.New()
-
+func initUseCases(cfg *config.Config, m *metric.Repo) *useCases {
 	return &useCases{
-		m: svcMetric.New(metricRepo),
+		m: svcMetric.New(m, cfg.HTTP.FileStoragePath, cfg.HTTP.StoreInterval == 0),
 	}
 }
 
 func initServer(cfg *config.Config, l logger.Interface, uc *useCases) server {
 	httpServer := httpserver.New(l,
-		httpserver.WithAddr(cfg.HTTP.Addr),
+		httpserver.WithAddr(cfg.HTTP.HTTPAddr),
 	)
 
 	restapi.NewRouter(httpServer.Mux, uc.m, l)

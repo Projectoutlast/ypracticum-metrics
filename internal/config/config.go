@@ -2,50 +2,103 @@ package config
 
 import (
 	"flag"
-	"time"
+	"os"
+
+	"github.com/caarlos0/env/v11"
 )
 
 type (
 	Config struct {
-		HTTP  http
+		App   app
+		HTTP  server
 		Agent agent
 	}
 
-	http struct {
-		Addr string
+	app struct {
+		LogLevel string `env:"LOG_LEVEL"`
+	}
+
+	server struct {
+		HTTPAddr        string `env:"ADDRESS"`
+		StoreInterval   int    `env:"STORE_INTERVAL"`
+		FileStoragePath string `env:"FILE_STORAGE_PATH"`
+		Restore         bool   `env:"RESTORE"`
 	}
 
 	agent struct {
-		ServerAddr     string
-		ReportInterval time.Duration
-		PollInterval   time.Duration
+		ServerAddr     string `env:"ADDRESS"`
+		ReportInterval int    `env:"REPORT_INTERVAL"`
+		PollInterval   int    `env:"POLL_INTERVAL"`
 	}
 )
 
-func GetServerConfig() *Config {
-	addr := flag.String("a", "localhost:8080", "адрес HTTP сервера")
+func GetServerConfig() (*Config, error) {
+	var cfg Config
+
+	if err := env.Parse(&cfg); err != nil {
+		return nil, err
+	}
+
+	flagLogLevel := flag.String("l", "debug", "уровень логирования")
+	flagAddr := flag.String("a", "localhost:8080", "адрес HTTP сервера")
+	flagStoreInterval := flag.Int("i", 300, "Интервал в секундах, по истечении которого текущие показания сервера сохраняются на диск")
+	flagFileStoragePath := flag.String("f", "metrics", "Путь до файла, куда сохраняются текущие значения метрик")
+	flagRestore := flag.Bool("r", false, "значение определяющее, следует ли загружать значения из указанного файла при старте сервера.")
 
 	flag.Parse()
 
-	return &Config{
-		HTTP: http{
-			Addr: *addr,
-		},
+	if _, ok := os.LookupEnv("LOG_LEVEL"); !ok {
+		cfg.App.LogLevel = *flagLogLevel
 	}
+
+	if _, ok := os.LookupEnv("ADDRESS"); !ok {
+		cfg.HTTP.HTTPAddr = *flagAddr
+	}
+
+	if _, ok := os.LookupEnv("STORE_INTERVAL"); !ok {
+		cfg.HTTP.StoreInterval = *flagStoreInterval
+	}
+
+	if _, ok := os.LookupEnv("FILE_STORAGE_PATH"); !ok {
+		cfg.HTTP.FileStoragePath = *flagFileStoragePath
+	}
+
+	if _, ok := os.LookupEnv("RESTORE"); !ok {
+		cfg.HTTP.Restore = *flagRestore
+	}
+
+	return &cfg, nil
 }
 
-func GetAgentConfig() *Config {
-	addr := flag.String("a", "localhost:8080", "адрес HTTP эндпоинта сервера сбора метрик")
-	reportInterval := flag.Int("r", 10, "частота отправки метрик на сервер")
-	pollInterval := flag.Int("p", 2, "частота опроса метрик")
+func GetAgentConfig() (*Config, error) {
+	var cfg Config
+
+	if err := env.Parse(&cfg); err != nil {
+		return nil, err
+	}
+
+	flagLogLevel := flag.String("l", "debug", "уровень логирования")
+	flagAddr := flag.String("a", "localhost:8080", "адрес HTTP эндпоинта сервера сбора метрик")
+	flagReportInterval := flag.Int("r", 10, "частота отправки метрик на сервер")
+	flagPollInterval := flag.Int("p", 2, "частота опроса метрик")
 
 	flag.Parse()
 
-	return &Config{
-		Agent: agent{
-			ServerAddr:     *addr,
-			ReportInterval: time.Duration(*reportInterval) * time.Second,
-			PollInterval:   time.Duration(*pollInterval) * time.Second,
-		},
+	if _, ok := os.LookupEnv("LOG_LEVEL"); !ok {
+		cfg.App.LogLevel = *flagLogLevel
 	}
+
+	if _, ok := os.LookupEnv("ADDRESS"); !ok {
+		cfg.Agent.ServerAddr = *flagAddr
+	}
+
+	if _, ok := os.LookupEnv("REPORT_INTERVAL"); !ok {
+		cfg.Agent.ReportInterval = *flagReportInterval
+	}
+
+	if _, ok := os.LookupEnv("POLL_INTERVAL"); !ok {
+		cfg.Agent.PollInterval = *flagPollInterval
+	}
+
+	return &cfg, nil
 }

@@ -20,10 +20,13 @@ type useCases struct {
 	m *metricSvc.UseCase
 }
 
-func RunAgent(cfg *config.Config) {
-	l := logger.New("debug")
+func RunAgent(cfg *config.Config) error {
+	l := logger.New(cfg.App.LogLevel)
 
-	uc := initUseCases()
+	uc, err := initUseCases()
+	if err != nil {
+		return err
+	}
 
 	client := httpclient.New()
 
@@ -33,13 +36,18 @@ func RunAgent(cfg *config.Config) {
 	defer cancel()
 
 	a.Run(ctx)
+
+	return nil
 }
 
-func initUseCases() *useCases {
-	metricStore := metricRepo.New()
+func initUseCases() (*useCases, error) {
+	metricStore, err := metricRepo.New("", false)
+	if err != nil {
+		return nil, err
+	}
 
 	return &useCases{
 		c: collectorSvc.New(metricStore),
-		m: metricSvc.New(metricStore),
-	}
+		m: metricSvc.New(metricStore, "", false),
+	}, nil
 }
