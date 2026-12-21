@@ -5,8 +5,8 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
-func NewRoutes(mux *chi.Mux, m Metric, l logger.Interface) {
-	h := &V1{m: m, l: l}
+func NewRoutes(mux *chi.Mux, m Metric, p Pinger, l logger.Interface) {
+	h := &V1{m: m, p: p, l: l}
 
 	mux.Get("/ping", h.ping)
 	mux.Get("/", h.metrics)

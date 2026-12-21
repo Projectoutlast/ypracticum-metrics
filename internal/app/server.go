@@ -11,13 +11,18 @@ import (
 	"github.com/Projectoutlast/ypracticum-metrics/internal/config"
 	"github.com/Projectoutlast/ypracticum-metrics/internal/handler/restapi"
 	"github.com/Projectoutlast/ypracticum-metrics/internal/repository/persistent/metric"
+	pingerRepo "github.com/Projectoutlast/ypracticum-metrics/internal/repository/persistent/pinger"
 	svcMetric "github.com/Projectoutlast/ypracticum-metrics/internal/service/metric"
+	svcPinger "github.com/Projectoutlast/ypracticum-metrics/internal/service/pinger"
 	"github.com/Projectoutlast/ypracticum-metrics/pkg/httpserver"
 	"github.com/Projectoutlast/ypracticum-metrics/pkg/logger"
+	"github.com/Projectoutlast/ypracticum-metrics/pkg/postgres"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type useCases struct {
 	m *svcMetric.UseCase
+	p *svcPinger.UseCase
 }
 
 type server struct {
@@ -27,12 +32,19 @@ type server struct {
 func RunServer(cfg *config.Config) error {
 	l := logger.New(cfg.App.LogLevel)
 
+	pg, err := postgres.New(cfg.Dadabase.DSN)
+	if err != nil {
+		return err
+	}
+
+	defer pg.Close()
+
 	metricRepo, err := metric.New(cfg.HTTP.FileStoragePath, cfg.HTTP.Restore)
 	if err != nil {
 		return err
 	}
 
-	uc := initUseCases(cfg, metricRepo)
+	uc := initUseCases(cfg, pg.Pool, metricRepo)
 
 	s := initServer(cfg, l, uc)
 	s.startServer()
@@ -80,9 +92,10 @@ func RunServer(cfg *config.Config) error {
 	return nil
 }
 
-func initUseCases(cfg *config.Config, m *metric.Repo) *useCases {
+func initUseCases(cfg *config.Config, pool *pgxpool.Pool, m *metric.Repo) *useCases {
 	return &useCases{
 		m: svcMetric.New(m, cfg.HTTP.FileStoragePath, cfg.HTTP.StoreInterval == 0),
+		p: svcPinger.New(pingerRepo.New(pool)),
 	}
 }
 
@@ -91,7 +104,7 @@ func initServer(cfg *config.Config, l logger.Interface, uc *useCases) server {
 		httpserver.WithAddr(cfg.HTTP.HTTPAddr),
 	)
 
-	restapi.NewRouter(httpServer.Mux, uc.m, l)
+	restapi.NewRouter(httpServer.Mux, uc.m, uc.p, l)
 
 	return server{http: httpServer}
 }
