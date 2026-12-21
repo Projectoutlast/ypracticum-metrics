@@ -38,7 +38,7 @@ func (uc *UseCase) Update(ctx context.Context, metric *models.Metrics) (models.M
 
 	if uc.saveToFile {
 		if err := uc.repo.SaveToFile(ctx, uc.filePath); err != nil {
-			return models.Metrics{}, errors.Join(err, models.ErrSaveToFile)
+			return metrics, errors.Join(err, models.ErrSaveToFile)
 		}
 	}
 
