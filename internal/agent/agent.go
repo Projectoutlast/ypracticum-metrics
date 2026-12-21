@@ -21,11 +21,8 @@ const (
 
 type Collector interface {
 	Collect(ctx context.Context) error
-	Consume(ctx context.Context, id string, sent int64)
-}
-
-type Metric interface {
-	Get(ctx context.Context) map[string]*models.Metrics
+	Consume(ctx context.Context, id string, sent int64) error
+	Get(ctx context.Context) ([]*models.Metrics, error)
 }
 
 type Agent struct {
@@ -38,7 +35,6 @@ type Agent struct {
 
 	c      Collector
 	logger logger.Interface
-	m      Metric
 }
 
 func New(
@@ -46,7 +42,6 @@ func New(
 	client *httpclient.HTTPClient,
 	l logger.Interface,
 	c Collector,
-	m Metric,
 ) *Agent {
 	pollInterval := _defaultPollInterval
 	reportInterval := _defaultReportInterval
@@ -66,7 +61,6 @@ func New(
 		reportInterval: reportInterval,
 		c:              c,
 		logger:         l,
-		m:              m,
 	}
 }
 
@@ -125,7 +119,55 @@ func (a *Agent) collect(ctx context.Context) error {
 }
 
 func (a *Agent) update(ctx context.Context) error {
-	m := a.m.Get(ctx)
+	m, err := a.c.Get(ctx)
+	if err != nil {
+		return fmt.Errorf("agent - update - a.m.Get: %w", err)
+	}
+
+	if len(m) < 1 {
+		return nil
+	}
+
+	url := fmt.Sprintf("http://%s/updates", a.serverAddr)
+
+	data, err := json.Marshal(m)
+	if err != nil {
+		a.logger.Error("agent - update - json.Marshal: ", "error", err)
+
+		return err
+	}
+
+	gzipData, err := compress(data)
+	if err != nil {
+		a.logger.Error("agent - update - compress: ", "error", err)
+
+		return err
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewBuffer(gzipData))
+	if err != nil {
+		a.logger.Error("agent - update - http.NewRequestWithContext: ", "error", err)
+
+		return err
+	}
+
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Content-Encoding", "gzip")
+
+	resp, err := a.Client.Do(req)
+	if err != nil {
+		a.logger.Error("agent - update - a.Client.Do: ", "error", err)
+
+		return err
+	}
+
+	resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		a.logger.Error("agent - update - response: code %d", resp.StatusCode)
+
+		return fmt.Errorf("agent - update: status %d", resp.StatusCode)
+	}
 
 	for _, v := range m {
 		var sent int64
@@ -145,49 +187,10 @@ func (a *Agent) update(ctx context.Context) error {
 			continue
 		}
 
-		url := fmt.Sprintf("http://%s/update", a.serverAddr)
-
-		data, err := json.Marshal(v)
-		if err != nil {
-			a.logger.Error("agent - update - json.Marshal: ", "error", err)
-
-			return err
-		}
-
-		gzipData, err := compress(data)
-		if err != nil {
-			a.logger.Error("agent - update - compress: ", "error", err)
-
-			return err
-		}
-
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewBuffer(gzipData))
-		if err != nil {
-			a.logger.Error("agent - update - http.NewRequestWithContext: ", "error", err)
-
-			return err
-		}
-
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Content-Encoding", "gzip")
-
-		resp, err := a.Client.Do(req)
-		if err != nil {
-			a.logger.Error("agent - update - a.Client.Do: ", "error", err)
-
-			return err
-		}
-
-		resp.Body.Close()
-
-		if resp.StatusCode != http.StatusOK {
-			a.logger.Error("agent - update - response: code %d", resp.StatusCode)
-
-			return fmt.Errorf("agent - update: status %d", resp.StatusCode)
-		}
-
 		if v.MType == models.Counter {
-			a.c.Consume(ctx, v.ID, sent)
+			if err := a.c.Consume(ctx, v.ID, sent); err != nil {
+				return fmt.Errorf("agent - update - a.c.Consume: %w", err)
+			}
 		}
 	}
 
