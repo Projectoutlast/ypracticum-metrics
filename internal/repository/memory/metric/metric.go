@@ -116,25 +116,18 @@ func (r *Repo) Update(ctx context.Context, metric *models.Metrics) (models.Metri
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	m, ok := r.db[metric.ID]
-	if !ok {
-		r.db[metric.ID] = metric
+	return r.updateLocked(metric), nil
+}
 
-		return *metric, nil
+func (r *Repo) Updates(ctx context.Context, metrics []models.Metrics) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	for _, m := range metrics {
+		r.updateLocked(&m)
 	}
 
-	switch m.MType {
-	case models.Counter:
-		if m.Delta != nil && metric.Delta != nil {
-			res := *m.Delta + *metric.Delta
-
-			m.Delta = new(res)
-		}
-	case models.Gauge:
-		m.Value = metric.Value
-	}
-
-	return *m, nil
+	return nil
 }
 
 func (r *Repo) Collect(ctx context.Context, metrics map[string]*models.Metrics) error {
@@ -167,7 +160,7 @@ func (r *Repo) Collect(ctx context.Context, metrics map[string]*models.Metrics) 
 	return nil
 }
 
-func (r *Repo) Consume(ctx context.Context, id string, sent int64) error{
+func (r *Repo) Consume(ctx context.Context, id string, sent int64) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -181,4 +174,26 @@ func (r *Repo) Consume(ctx context.Context, id string, sent int64) error{
 	curr.Delta = new(res)
 
 	return nil
+}
+
+func (r *Repo) updateLocked(metric *models.Metrics) models.Metrics {
+	m, ok := r.db[metric.ID]
+	if !ok {
+		r.db[metric.ID] = metric
+
+		return *metric
+	}
+
+	switch m.MType {
+	case models.Counter:
+		if m.Delta != nil && metric.Delta != nil {
+			res := *m.Delta + *metric.Delta
+
+			m.Delta = new(res)
+		}
+	case models.Gauge:
+		m.Value = metric.Value
+	}
+
+	return *m
 }

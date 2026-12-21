@@ -66,6 +66,10 @@ func (f *fakeMetricUC) Update(ctx context.Context, metric *models.Metrics) (mode
 	return *metric, nil
 }
 
+func (f *fakeMetricUC) Updates(ctx context.Context, metric []models.Metrics) error {
+	return nil
+}
+
 func (f *fakeMetricUC) GetByID(ctx context.Context, id string) (*models.Metrics, error) {
 	if id == "Alloc" {
 		return &models.Metrics{Value: new(34.4)}, nil

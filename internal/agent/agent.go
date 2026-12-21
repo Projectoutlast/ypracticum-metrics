@@ -22,7 +22,7 @@ const (
 type Collector interface {
 	Collect(ctx context.Context) error
 	Consume(ctx context.Context, id string, sent int64) error
-	Get(ctx context.Context) (map[string]*models.Metrics, error)
+	Get(ctx context.Context) ([]*models.Metrics, error)
 }
 
 type Agent struct {
@@ -124,6 +124,51 @@ func (a *Agent) update(ctx context.Context) error {
 		return fmt.Errorf("agent - update - a.m.Get: %w", err)
 	}
 
+	if len(m) < 1 {
+		return nil
+	}
+
+	url := fmt.Sprintf("http://%s/updates", a.serverAddr)
+
+	data, err := json.Marshal(m)
+	if err != nil {
+		a.logger.Error("agent - update - json.Marshal: ", "error", err)
+
+		return err
+	}
+
+	gzipData, err := compress(data)
+	if err != nil {
+		a.logger.Error("agent - update - compress: ", "error", err)
+
+		return err
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewBuffer(gzipData))
+	if err != nil {
+		a.logger.Error("agent - update - http.NewRequestWithContext: ", "error", err)
+
+		return err
+	}
+
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Content-Encoding", "gzip")
+
+	resp, err := a.Client.Do(req)
+	if err != nil {
+		a.logger.Error("agent - update - a.Client.Do: ", "error", err)
+
+		return err
+	}
+
+	resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		a.logger.Error("agent - update - response: code %d", resp.StatusCode)
+
+		return fmt.Errorf("agent - update: status %d", resp.StatusCode)
+	}
+
 	for _, v := range m {
 		var sent int64
 
@@ -140,47 +185,6 @@ func (a *Agent) update(ctx context.Context) error {
 			}
 		default:
 			continue
-		}
-
-		url := fmt.Sprintf("http://%s/update", a.serverAddr)
-
-		data, err := json.Marshal(v)
-		if err != nil {
-			a.logger.Error("agent - update - json.Marshal: ", "error", err)
-
-			return err
-		}
-
-		gzipData, err := compress(data)
-		if err != nil {
-			a.logger.Error("agent - update - compress: ", "error", err)
-
-			return err
-		}
-
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewBuffer(gzipData))
-		if err != nil {
-			a.logger.Error("agent - update - http.NewRequestWithContext: ", "error", err)
-
-			return err
-		}
-
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Content-Encoding", "gzip")
-
-		resp, err := a.Client.Do(req)
-		if err != nil {
-			a.logger.Error("agent - update - a.Client.Do: ", "error", err)
-
-			return err
-		}
-
-		resp.Body.Close()
-
-		if resp.StatusCode != http.StatusOK {
-			a.logger.Error("agent - update - response: code %d", resp.StatusCode)
-
-			return fmt.Errorf("agent - update: status %d", resp.StatusCode)
 		}
 
 		if v.MType == models.Counter {

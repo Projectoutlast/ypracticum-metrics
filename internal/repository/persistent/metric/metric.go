@@ -1,9 +1,11 @@
 package metric
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/Masterminds/squirrel"
 	models "github.com/Projectoutlast/ypracticum-metrics/internal/model"
@@ -102,10 +104,60 @@ func (r *Repo) Update(ctx context.Context, metric *models.Metrics) (models.Metri
 	if err := r.pool.QueryRow(ctx, q, args...).Scan(
 		&m.ID, &m.MType, &m.Delta, &m.Value,
 	); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return models.Metrics{}, models.ErrMetricTypeConflict
+		}
+
 		return models.Metrics{}, fmt.Errorf("PgMetricRepo - Update - r.pool.QueryRow: %w", err)
 	}
 
 	return m, nil
+}
+
+func (r *Repo) Updates(ctx context.Context, metrics []models.Metrics) error {
+	slices.SortStableFunc(metrics, func(a, b models.Metrics) int {
+		return cmp.Compare(a.ID, b.ID)
+	})
+
+	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{})
+	if err != nil {
+		return fmt.Errorf("PgMetricRepo - Updates - r.pool.BeginTx: %w", err)
+	}
+
+	defer tx.Rollback(ctx)
+
+	for _, m := range metrics {
+		q, args, err := r.builder.
+			Insert("metrics").
+			Columns("id, metric_type, delta, value").
+			Values(m.ID, m.MType, m.Delta, m.Value).
+			Suffix(`
+				ON CONFLICT (id) DO UPDATE SET
+					delta = metrics.Delta + EXCLUDED.delta,
+					value = EXCLUDED.value,
+					updated_at = NOW()
+				WHERE metrics.metric_type = EXCLUDED.metric_type
+			`).
+			ToSql()
+		if err != nil {
+			return fmt.Errorf("PgMetricRepo - Updates - r.builder: %w", err)
+		}
+
+		tag, err := tx.Exec(ctx, q, args...)
+		if err != nil {
+			return fmt.Errorf("PgMetricRepo - Updates - tx.Exec: %w", err)
+		}
+
+		if tag.RowsAffected() == 0 {
+			return fmt.Errorf("metric %s: %w", m.ID, models.ErrMetricTypeConflict)
+		}
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("PgMetricRepo - Updates - tx.Commit: %w", err)
+	}
+
+	return nil
 }
 
 // To match the interface.

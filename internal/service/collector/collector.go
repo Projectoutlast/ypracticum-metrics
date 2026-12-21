@@ -2,6 +2,7 @@ package collector
 
 import (
 	"context"
+	"fmt"
 	"math/rand/v2"
 	"runtime"
 
@@ -22,8 +23,19 @@ func New(repo Repository) *UseCase {
 	return &UseCase{repo: repo}
 }
 
-func (uc *UseCase) Get(ctx context.Context) (map[string]*models.Metrics, error) {
-	return uc.repo.GetAll(ctx)
+func (uc *UseCase) Get(ctx context.Context) ([]*models.Metrics, error) {
+	m, err := uc.repo.GetAll(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("CollectorUseCase - Get - uc.repo.GetAll: %w", err)
+	}
+
+	res := make([]*models.Metrics, 0, len(m))
+
+	for _, v := range m {
+		res = append(res, v)
+	}
+
+	return res, nil
 }
 
 func (uc *UseCase) Collect(ctx context.Context) error {

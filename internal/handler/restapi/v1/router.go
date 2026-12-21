@@ -13,6 +13,8 @@ func NewRoutes(mux *chi.Mux, m Metric, p Pinger, l logger.Interface) {
 	mux.Post("/update/{type}/{name}/{value}", h.updateMetrics)
 	mux.Post("/update", h.update)
 	mux.Post("/update/", h.update)
+	mux.Post("/updates", h.updates)
+	mux.Post("/updates/", h.updates)
 	mux.Post("/value", h.metric)
 	mux.Post("/value/", h.metric)
 	mux.Get("/value/{type}/{name}", h.getMetric)

@@ -11,6 +11,7 @@ type Metric interface {
 	Get(ctx context.Context) (map[string]*models.Metrics, error)
 	GetByID(ctx context.Context, id string) (*models.Metrics, error)
 	Update(ctx context.Context, metric *models.Metrics) (models.Metrics, error)
+	Updates(ctx context.Context, metrics []models.Metrics) error
 }
 
 type Pinger interface {
