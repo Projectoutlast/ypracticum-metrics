@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/Projectoutlast/ypracticum-metrics/internal/repository/persistent"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -21,7 +22,7 @@ func (r *Repo) Ping(ctx context.Context) error {
 		return errors.New("database connection is not configured")
 	}
 
-	if err := r.pool.Ping(ctx); err != nil {
+	if err := persistent.Retry(ctx, r.pool.Ping); err != nil {
 		return fmt.Errorf("PingerRepo - Ping - r.pool.Ping: %w", err)
 	}
 

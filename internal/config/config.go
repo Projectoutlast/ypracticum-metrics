@@ -30,6 +30,7 @@ type (
 		ServerAddr     string `env:"ADDRESS"`
 		ReportInterval int    `env:"REPORT_INTERVAL"`
 		PollInterval   int    `env:"POLL_INTERVAL"`
+		ID             string `env:"AGENT_ID"`
 	}
 
 	db struct {
@@ -92,6 +93,7 @@ func GetAgentConfig() (*Config, error) {
 	flagReportInterval := flag.Int("r", 10, "частота отправки метрик на сервер")
 	flagPollInterval := flag.Int("p", 2, "частота опроса метрик")
 	flagDBDSN := flag.String("d", "", "строка адреса подключения к БД")
+	flagAgentID := flag.String("agent-id", "", "stable agent identifier for PostgreSQL storage")
 
 	flag.Parse()
 
@@ -113,6 +115,10 @@ func GetAgentConfig() (*Config, error) {
 
 	if _, ok := os.LookupEnv("DATABASE_DSN"); !ok {
 		cfg.Dadabase.DSN = *flagDBDSN
+	}
+
+	if _, ok := os.LookupEnv("AGENT_ID"); !ok {
+		cfg.Agent.ID = *flagAgentID
 	}
 
 	return &cfg, nil

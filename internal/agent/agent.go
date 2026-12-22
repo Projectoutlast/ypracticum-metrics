@@ -4,12 +4,16 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptrace"
+	"sync/atomic"
 	"time"
 
 	"github.com/Projectoutlast/ypracticum-metrics/internal/config"
 	models "github.com/Projectoutlast/ypracticum-metrics/internal/model"
+	"github.com/Projectoutlast/ypracticum-metrics/internal/retry"
 	"github.com/Projectoutlast/ypracticum-metrics/pkg/httpclient"
 	"github.com/Projectoutlast/ypracticum-metrics/pkg/logger"
 )
@@ -103,6 +107,7 @@ func (a *Agent) reportLoop(ctx context.Context) {
 		case <-t.C:
 			if err := a.update(ctx); err != nil {
 				a.logger.Error("agent - Run - a.update: ", "error", err)
+				continue
 			}
 
 			a.logger.Info("agent - Run - a.update: success")
@@ -119,18 +124,16 @@ func (a *Agent) collect(ctx context.Context) error {
 }
 
 func (a *Agent) update(ctx context.Context) error {
-	m, err := a.c.Get(ctx)
+	metrics, err := a.c.Get(ctx)
 	if err != nil {
 		return fmt.Errorf("agent - update - a.m.Get: %w", err)
 	}
 
-	if len(m) < 1 {
+	if len(metrics) < 1 {
 		return nil
 	}
 
-	url := fmt.Sprintf("http://%s/updates", a.serverAddr)
-
-	data, err := json.Marshal(m)
+	data, err := json.Marshal(metrics)
 	if err != nil {
 		a.logger.Error("agent - update - json.Marshal: ", "error", err)
 
@@ -144,55 +147,64 @@ func (a *Agent) update(ctx context.Context) error {
 		return err
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewBuffer(gzipData))
-	if err != nil {
-		a.logger.Error("agent - update - http.NewRequestWithContext: ", "error", err)
-
+	if err := a.postUpdates(ctx, gzipData); err != nil {
 		return err
 	}
 
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Content-Encoding", "gzip")
-
-	resp, err := a.Client.Do(req)
-	if err != nil {
-		a.logger.Error("agent - update - a.Client.Do: ", "error", err)
-
-		return err
-	}
-
-	resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		a.logger.Error("agent - update - response: code %d", resp.StatusCode)
-
-		return fmt.Errorf("agent - update: status %d", resp.StatusCode)
-	}
-
-	for _, v := range m {
-		var sent int64
-
-		switch v.MType {
-		case models.Counter:
-			if v.Delta == nil || *v.Delta == 0 {
-				continue
-			}
-
-			sent = *v.Delta
-		case models.Gauge:
-			if v.Value == nil {
-				continue
-			}
-		default:
+	for _, m := range metrics {
+		if m.MType != models.Counter || m.Delta == nil || *m.Delta == 0 {
 			continue
 		}
 
-		if v.MType == models.Counter {
-			if err := a.c.Consume(ctx, v.ID, sent); err != nil {
-				return fmt.Errorf("agent - update - a.c.Consume: %w", err)
-			}
+		if err := a.c.Consume(ctx, m.ID, *m.Delta); err != nil {
+			return fmt.Errorf("agent - update - a.c.Consume: %w", err)
 		}
 	}
 
 	return nil
+}
+
+func (a *Agent) postUpdates(ctx context.Context, data []byte) error {
+	url := fmt.Sprintf("http://%s/updates", a.serverAddr)
+
+	f := func() (bool, error) {
+		var gettingConn, gotConn atomic.Bool
+
+		trace := &httptrace.ClientTrace{
+			GetConn: func(string) {
+				gettingConn.Store(true)
+			},
+			GotConn: func(httptrace.GotConnInfo) {
+				gotConn.Store(true)
+			},
+		}
+
+		reqCtx := httptrace.WithClientTrace(ctx, trace)
+
+		req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, url, bytes.NewReader(data))
+		if err != nil {
+			return false, fmt.Errorf("agent - update - http.NewRequestWithContext: %w", err)
+		}
+
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Content-Encoding", "gzip")
+
+		resp, err := a.Client.Do(req)
+		if err != nil {
+			waitTimeout := gettingConn.Load() && errors.Is(err, context.DeadlineExceeded)
+			again := !gotConn.Load() && (retry.DialError(err) || waitTimeout)
+
+			return again, fmt.Errorf("agent - update - a.Client.Do: %w", err)
+		}
+
+		defer resp.Body.Close()
+
+		if resp.StatusCode != http.StatusOK {
+			return false, fmt.Errorf("agent - update - status: %d", resp.StatusCode)
+		}
+
+		return false, nil
+	}
+
+	return retry.Do(ctx, f)
 }

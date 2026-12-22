@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"sync"
 
@@ -11,9 +12,8 @@ import (
 )
 
 type Repo struct {
-	db     map[string]*models.Metrics
-	mu     sync.Mutex
-	saveMu sync.Mutex
+	db map[string]*models.Metrics
+	mu sync.Mutex
 }
 
 func New(filePath string, restore bool) (*Repo, error) {
@@ -122,6 +122,21 @@ func (r *Repo) Update(ctx context.Context, metric *models.Metrics) (models.Metri
 func (r *Repo) Updates(ctx context.Context, metrics []models.Metrics) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+
+	types := make(map[string]string)
+
+	for _, m := range metrics {
+		typ, seen := types[m.ID]
+		if stored, ok := r.db[m.ID]; ok {
+			typ, seen = stored.MType, true
+		}
+
+		if seen && typ != m.MType {
+			return fmt.Errorf("metric %s: %w", m.ID, models.ErrMetricTypeConflict)
+		}
+
+		types[m.ID] = m.MType
+	}
 
 	for _, m := range metrics {
 		r.updateLocked(&m)

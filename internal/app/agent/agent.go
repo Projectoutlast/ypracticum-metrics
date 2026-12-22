@@ -5,6 +5,8 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
+	"uuid"
 
 	"github.com/Projectoutlast/ypracticum-metrics/internal/agent"
 	"github.com/Projectoutlast/ypracticum-metrics/internal/config"
@@ -37,9 +39,9 @@ func RunAgent(cfg *config.Config) error {
 		}
 	}
 
-	uc := initUseCases(pg, cfg.Dadabase.DSN != "")
+	uc := initUseCases(pg, cfg.Dadabase.DSN != "", cfg.Agent.ID)
 
-	client := httpclient.New()
+	client := httpclient.New(httpclient.WithTimeout(20 * time.Second))
 
 	a := agent.New(cfg, client, l, uc.c)
 
@@ -51,11 +53,15 @@ func RunAgent(cfg *config.Config) error {
 	return nil
 }
 
-func initUseCases(pg *postgres.Postgres, usePG bool) *useCases {
+func initUseCases(pg *postgres.Postgres, usePG bool, agentID string) *useCases {
 	var c *collectorSvc.UseCase
 
 	if usePG {
-		collectorPG := collectorPGRepo.New(pg.Builder, pg.Pool)
+		if agentID == "" {
+			agentID = uuid.New().String()
+		}
+
+		collectorPG := collectorPGRepo.New(pg.Builder, pg.Pool, agentID)
 
 		c = collectorSvc.New(collectorPG)
 	} else {

@@ -7,6 +7,7 @@ import (
 
 	"github.com/Projectoutlast/ypracticum-metrics/migrations"
 	"github.com/golang-migrate/migrate/v4"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	// migrate tools
 	_ "github.com/golang-migrate/migrate/v4/database/postgres"
@@ -23,9 +24,13 @@ const (
 )
 
 func Run(databaseDSN string, lg logger) error {
+	cfg, err := pgxpool.ParseConfig(databaseDSN)
+	if err != nil {
+		return fmt.Errorf("migrate - Run - pgxpool.ParseConfig: %w", err)
+	}
+
 	var (
 		attempts = _defaultAttempts
-		err      error
 		m        *migrate.Migrate
 	)
 
@@ -36,7 +41,7 @@ func Run(databaseDSN string, lg logger) error {
 		}
 
 		m, err = migrate.NewWithSourceInstance(
-			"iofs", source, databaseDSN,
+			"iofs", source, cfg.ConnConfig.ConnString(),
 		)
 		if err == nil {
 			break
@@ -58,9 +63,9 @@ func Run(databaseDSN string, lg logger) error {
 	if err != nil {
 		return fmt.Errorf("migrate - Initialization - migrate.NewWithSourceInstance: %w", err)
 	}
-	
+
 	defer m.Close()
-	
+
 	err = m.Up()
 	if err != nil && !errors.Is(err, migrate.ErrNoChange) {
 		return fmt.Errorf("migrate - Initialization - m.Up(): %w", err)

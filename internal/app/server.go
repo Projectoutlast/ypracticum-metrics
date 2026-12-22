@@ -8,7 +8,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Masterminds/squirrel"
 	"github.com/Projectoutlast/ypracticum-metrics/internal/config"
 	"github.com/Projectoutlast/ypracticum-metrics/internal/handler/restapi"
 	"github.com/Projectoutlast/ypracticum-metrics/internal/repository/memory/metric"
@@ -35,16 +34,15 @@ type server struct {
 func RunServer(cfg *config.Config) error {
 	l := logger.New(cfg.App.LogLevel)
 
-	usePG := cfg.UsePostgres()
 	useFile := cfg.UseFileStorage()
 
 	var (
-		builder    squirrel.StatementBuilderType
-		pool       *pgxpool.Pool
-		metricRepo *metric.Repo
+		pool      *pgxpool.Pool
+		repo      svcMetric.Repository
+		fileSaver svcMetric.FileSaver
 	)
 
-	if usePG {
+	if cfg.UsePostgres() {
 		pg, err := postgres.New(cfg.Dadabase.DSN)
 		if err != nil {
 			return err
@@ -56,18 +54,22 @@ func RunServer(cfg *config.Config) error {
 			return err
 		}
 
-		builder = pg.Builder
 		pool = pg.Pool
+		repo = metricPGRepo.New(pg.Builder, pool)
 	} else {
-		var err error
-
-		metricRepo, err = metric.New(cfg.HTTP.FileStoragePath, useFile && cfg.HTTP.Restore)
+		m, err := metric.New(cfg.HTTP.FileStoragePath, useFile && cfg.HTTP.Restore)
 		if err != nil {
 			return err
 		}
+
+		repo = m
+
+		if useFile {
+			fileSaver = metric.NewFileRepo(m, cfg.HTTP.FileStoragePath)
+		}
 	}
 
-	uc := initUseCases(cfg, builder, pool, metricRepo)
+	uc := initUseCases(pool, fileSaver, repo)
 
 	s := initServer(cfg, l, uc)
 	s.startServer()
@@ -76,7 +78,9 @@ func RunServer(cfg *config.Config) error {
 
 	wg := sync.WaitGroup{}
 
-	if useFile && cfg.HTTP.StoreInterval > 0 {
+	periodicFileSave := fileSaver != nil && cfg.HTTP.StoreInterval > 0
+
+	if periodicFileSave {
 		wg.Go(func() {
 			t := time.NewTicker(time.Duration(cfg.HTTP.StoreInterval) * time.Second)
 			defer t.Stop()
@@ -87,12 +91,12 @@ func RunServer(cfg *config.Config) error {
 					l.Debug("server - RunServer - ctx.Done: context done")
 					return
 				case <-t.C:
-					if err := metricRepo.SaveToFile(ctx, cfg.HTTP.FileStoragePath); err != nil {
-						l.Error("server - RunServer - metricRepo.SaveToFile: ", "error", err)
+					if err := fileSaver.SaveToFile(ctx); err != nil {
+						l.Error("server - RunServer - fileSaver.SaveToFile: ", "error", err)
 						continue
 					}
 
-					l.Info("server - RunServer - metricRepo.SaveToFile: success")
+					l.Info("server - RunServer - fileSaver.SaveToFile: success")
 				}
 			}
 		})
@@ -104,7 +108,7 @@ func RunServer(cfg *config.Config) error {
 
 	wg.Wait()
 
-	if useFile && cfg.HTTP.StoreInterval > 0 {
+	if periodicFileSave {
 		shutdownCtx, shutdownCancel := context.WithTimeout(
 			context.Background(),
 			5*time.Second,
@@ -112,8 +116,8 @@ func RunServer(cfg *config.Config) error {
 
 		defer shutdownCancel()
 
-		if err := metricRepo.SaveToFile(shutdownCtx, cfg.HTTP.FileStoragePath); err != nil {
-			l.Error("server - RunServer - metricRepo.SaveToFile(after wg.Wait()): ", "error", err)
+		if err := fileSaver.SaveToFile(shutdownCtx); err != nil {
+			l.Error("server - RunServer - fileSaver.SaveToFile(after wg.Wait()): ", "error", err)
 
 			return err
 		}
@@ -123,26 +127,12 @@ func RunServer(cfg *config.Config) error {
 }
 
 func initUseCases(
-	cfg *config.Config,
-	b squirrel.StatementBuilderType,
 	pool *pgxpool.Pool,
-	m *metric.Repo,
+	fileSaver svcMetric.FileSaver,
+	repo svcMetric.Repository,
 ) *useCases {
-	var serviceMetric *svcMetric.UseCase
-
-	if cfg.UsePostgres() {
-		pg := metricPGRepo.New(b, pool)
-		serviceMetric = svcMetric.New(pg, "", false)
-	} else {
-		serviceMetric = svcMetric.New(
-			m,
-			cfg.HTTP.FileStoragePath,
-			cfg.UseFileStorage() && cfg.HTTP.StoreInterval == 0,
-		)
-	}
-
 	return &useCases{
-		m: serviceMetric,
+		m: svcMetric.New(repo, fileSaver),
 		p: svcPinger.New(pingerRepo.New(pool)),
 	}
 }

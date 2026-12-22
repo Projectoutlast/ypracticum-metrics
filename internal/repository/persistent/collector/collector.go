@@ -12,29 +12,30 @@ import (
 type Repo struct {
 	builder squirrel.StatementBuilderType
 	pool    *pgxpool.Pool
+	agentID string
 }
 
-func New(b squirrel.StatementBuilderType, p *pgxpool.Pool) *Repo {
-	return &Repo{builder: b, pool: p}
+func New(b squirrel.StatementBuilderType, p *pgxpool.Pool, agentID string) *Repo {
+	return &Repo{builder: b, pool: p, agentID: agentID}
 }
 
 func (r *Repo) Collect(ctx context.Context, metrics map[string]*models.Metrics) error {
 	for _, m := range metrics {
 		q := r.builder.
 			Insert("agent_metrics").
-			Columns("id, metric_type, delta, value").
-			Values(m.ID, m.MType, m.Delta, m.Value)
+			Columns("agent_id, id, metric_type, delta, value").
+			Values(r.agentID, m.ID, m.MType, m.Delta, m.Value)
 
 		switch m.MType {
 		case models.Counter:
 			q = q.Suffix(`
-				ON CONFLICT (id) DO UPDATE SET
+				ON CONFLICT (agent_id, id) DO UPDATE SET
 					delta = COALESCE(agent_metrics.delta, 0) + EXCLUDED.delta,
 					updated_at = NOW()
 			`)
 		case models.Gauge:
 			q = q.Suffix(`
-				ON CONFLICT (id) DO UPDATE SET
+				ON CONFLICT (agent_id, id) DO UPDATE SET
 					value = EXCLUDED.value,
 					updated_at = NOW()
 			`)
@@ -58,7 +59,11 @@ func (r *Repo) Consume(ctx context.Context, id string, sent int64) error {
 		Update("agent_metrics").
 		Set("delta", squirrel.Expr("GREATEST(delta - ?, 0)", sent)).
 		Set("updated_at", squirrel.Expr("now()")).
-		Where(squirrel.Eq{"id": id, "metric_type": models.Counter}).
+		Where(squirrel.Eq{
+			"agent_id":    r.agentID,
+			"id":          id,
+			"metric_type": models.Counter,
+		}).
 		Where("delta IS NOT NULL").
 		ToSql()
 	if err != nil {
@@ -76,6 +81,7 @@ func (r *Repo) GetAll(ctx context.Context) (map[string]*models.Metrics, error) {
 	sql, args, err := r.builder.
 		Select("id, metric_type, delta, value").
 		From("agent_metrics").
+		Where(squirrel.Eq{"agent_id": r.agentID}).
 		ToSql()
 	if err != nil {
 		return nil, fmt.Errorf("PgCollectorRepo - GetAll - r.builder: %w", err)

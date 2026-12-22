@@ -13,18 +13,19 @@ type Repository interface {
 	GetAll(ctx context.Context) (map[string]*models.Metrics, error)
 	Update(ctx context.Context, metric *models.Metrics) (models.Metrics, error)
 	Updates(ctx context.Context, metrics []models.Metrics) error
-	SaveToFile(ctx context.Context, filePath string) error
+}
+
+type FileSaver interface {
+	SaveToFile(ctx context.Context) error
 }
 
 type UseCase struct {
-	repo Repository
-
-	filePath   string
-	saveToFile bool
+	repo      Repository
+	fileSaver FileSaver
 }
 
-func New(r Repository, filePath string, saveToFile bool) *UseCase {
-	return &UseCase{repo: r, filePath: filePath, saveToFile: saveToFile && filePath != ""}
+func New(r Repository, f FileSaver) *UseCase {
+	return &UseCase{repo: r, fileSaver: f}
 }
 
 func (uc *UseCase) Get(ctx context.Context) (map[string]*models.Metrics, error) {
@@ -41,13 +42,7 @@ func (uc *UseCase) Update(ctx context.Context, metric *models.Metrics) (models.M
 		return models.Metrics{}, fmt.Errorf("MetricUseCase - Update - uc.repo.Update: %w", err)
 	}
 
-	if uc.saveToFile {
-		if err := uc.repo.SaveToFile(ctx, uc.filePath); err != nil {
-			return metrics, errors.Join(err, models.ErrSaveToFile)
-		}
-	}
-
-	return metrics, nil
+	return metrics, uc.saveToFile(ctx)
 }
 
 func (uc *UseCase) Updates(ctx context.Context, metrics []models.Metrics) error {
@@ -55,10 +50,16 @@ func (uc *UseCase) Updates(ctx context.Context, metrics []models.Metrics) error 
 		return fmt.Errorf("MetricUseCase - Updates - uc.repo.Updates: %w", err)
 	}
 
-	if uc.saveToFile {
-		if err := uc.repo.SaveToFile(ctx, uc.filePath); err != nil {
-			return errors.Join(err, models.ErrSaveToFile)
-		}
+	return uc.saveToFile(ctx)
+}
+
+func (uc *UseCase) saveToFile(ctx context.Context) error {
+	if uc.fileSaver == nil {
+		return nil
+	}
+
+	if err := uc.fileSaver.SaveToFile(ctx); err != nil {
+		return errors.Join(err, models.ErrSaveToFile)
 	}
 
 	return nil
