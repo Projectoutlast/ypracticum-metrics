@@ -3,17 +3,32 @@ package metric
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 
 	models "github.com/Projectoutlast/ypracticum-metrics/internal/model"
 )
 
-func (r *Repo) SaveToFile(ctx context.Context, filePath string) error {
-	r.saveMu.Lock()
-	defer r.saveMu.Unlock()
+type FileRepo struct {
+	repo *Repo
+	path string
+	mu sync.Mutex
+}
 
-	metricsMap := r.GetAll(ctx)
+func NewFileRepo(r *Repo, path string) *FileRepo {
+	return &FileRepo{repo: r, path: path}
+}
+
+func (r *FileRepo) SaveToFile(ctx context.Context) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	metricsMap, err := r.repo.GetAll(ctx)
+	if err != nil {
+		return fmt.Errorf("FileRepo - SaveToFile - r.repo.GetAll: %w", err)
+	}
 
 	metrics := make([]models.Metrics, 0, len(metricsMap))
 
@@ -28,7 +43,7 @@ func (r *Repo) SaveToFile(ctx context.Context, filePath string) error {
 		return err
 	}
 
-	fd, err := os.CreateTemp(filepath.Dir(filePath), ".metrics-*.tmp")
+	fd, err := os.CreateTemp(filepath.Dir(r.path), ".metrics-*.tmp")
 	if err != nil {
 		return err
 	}
@@ -48,7 +63,7 @@ func (r *Repo) SaveToFile(ctx context.Context, filePath string) error {
 		return err
 	}
 
-	if err := os.Rename(fd.Name(), filePath); err != nil {
+	if err := os.Rename(fd.Name(), r.path); err != nil {
 		return err
 	}
 

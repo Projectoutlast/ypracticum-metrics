@@ -2,6 +2,7 @@ package collector
 
 import (
 	"context"
+	"fmt"
 	"math/rand/v2"
 	"runtime"
 
@@ -9,8 +10,9 @@ import (
 )
 
 type Repository interface {
-	Collect(ctx context.Context, metrics map[string]*models.Metrics)
-	Consume(ctx context.Context, id string, sent int64)
+	Collect(ctx context.Context, metrics map[string]*models.Metrics) error
+	Consume(ctx context.Context, id string, sent int64) error
+	GetAll(ctx context.Context) (map[string]*models.Metrics, error)
 }
 
 type UseCase struct {
@@ -21,16 +23,29 @@ func New(repo Repository) *UseCase {
 	return &UseCase{repo: repo}
 }
 
+func (uc *UseCase) Get(ctx context.Context) ([]*models.Metrics, error) {
+	m, err := uc.repo.GetAll(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("CollectorUseCase - Get - uc.repo.GetAll: %w", err)
+	}
+
+	res := make([]*models.Metrics, 0, len(m))
+
+	for _, v := range m {
+		res = append(res, v)
+	}
+
+	return res, nil
+}
+
 func (uc *UseCase) Collect(ctx context.Context) error {
 	newMetrics := collectMetrics()
 
-	uc.repo.Collect(ctx, newMetrics)
-
-	return nil
+	return uc.repo.Collect(ctx, newMetrics)
 }
 
-func (uc *UseCase) Consume(ctx context.Context, id string, sent int64) {
-	uc.repo.Consume(ctx, id, sent)
+func (uc *UseCase) Consume(ctx context.Context, id string, sent int64) error {
+	return uc.repo.Consume(ctx, id, sent)
 }
 
 func collectMetrics() map[string]*models.Metrics {

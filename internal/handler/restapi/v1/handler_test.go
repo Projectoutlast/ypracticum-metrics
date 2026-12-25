@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	models "github.com/Projectoutlast/ypracticum-metrics/internal/model"
-	metricrepo "github.com/Projectoutlast/ypracticum-metrics/internal/repository/persistent/metric"
+	metricrepo "github.com/Projectoutlast/ypracticum-metrics/internal/repository/memory/metric"
 	"github.com/Projectoutlast/ypracticum-metrics/internal/service/metric"
 	"github.com/Projectoutlast/ypracticum-metrics/pkg/logger"
 	"github.com/go-chi/chi/v5"
@@ -32,7 +32,7 @@ func TestJSONMetricRoutes(t *testing.T) {
 			mux := chi.NewRouter()
 			mRepo, _ := metricrepo.New("", false)
 
-			NewRoutes(mux, metric.New(mRepo, "", false), logger.New(""))
+			NewRoutes(mux, metric.New(mRepo, nil), nil, logger.New(""))
 
 			post := func(path, body string) *httptest.ResponseRecorder {
 				t.Helper()
@@ -58,12 +58,16 @@ func TestJSONMetricRoutes(t *testing.T) {
 	}
 }
 
-func (f *fakeMetricUC) Get(ctx context.Context) map[string]*models.Metrics {
-	return nil
+func (f *fakeMetricUC) Get(ctx context.Context) (map[string]*models.Metrics, error) {
+	return nil, nil
 }
 
 func (f *fakeMetricUC) Update(ctx context.Context, metric *models.Metrics) (models.Metrics, error) {
 	return *metric, nil
+}
+
+func (f *fakeMetricUC) Updates(ctx context.Context, metric []models.Metrics) error {
+	return nil
 }
 
 func (f *fakeMetricUC) GetByID(ctx context.Context, id string) (*models.Metrics, error) {

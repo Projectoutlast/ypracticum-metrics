@@ -1,180 +1,172 @@
 package metric
 
 import (
+	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
-	"os"
-	"sync"
+	"fmt"
+	"slices"
 
+	"github.com/Masterminds/squirrel"
 	models "github.com/Projectoutlast/ypracticum-metrics/internal/model"
+	"github.com/Projectoutlast/ypracticum-metrics/internal/repository/persistent"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type Repo struct {
-	db     map[string]*models.Metrics
-	mu     sync.Mutex
-	saveMu sync.Mutex
+	builder squirrel.StatementBuilderType
+	pool    *pgxpool.Pool
 }
 
-func New(filePath string, restore bool) (*Repo, error) {
-	repo := &Repo{db: make(map[string]*models.Metrics)}
-
-	if restore {
-		if err := repo.Restore(filePath); err != nil {
-			return nil, err
-		}
-	}
-
-	return repo, nil
-}
-
-func (r *Repo) Restore(filePath string) error {
-	data, err := os.ReadFile(filePath)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil
-		}
-
-		return err
-	}
-
-	var metrics []models.Metrics
-
-	if err := json.Unmarshal(data, &metrics); err != nil {
-		return err
-	}
-
-	res := make(map[string]*models.Metrics, len(metrics))
-
-	for _, m := range metrics {
-		r := &models.Metrics{ID: m.ID, MType: m.MType}
-
-		switch m.MType {
-		case models.Counter:
-			if m.Delta != nil {
-				res := *m.Delta
-
-				r.Delta = new(res)
-			}
-		case models.Gauge:
-			r.Value = m.Value
-		}
-
-		res[r.ID] = r
-	}
-
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	r.db = res
-
-	return nil
+func New(b squirrel.StatementBuilderType, p *pgxpool.Pool) *Repo {
+	return &Repo{builder: b, pool: p}
 }
 
 func (r *Repo) GetByID(ctx context.Context, id string) (*models.Metrics, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
+	q, args, err := r.builder.
+		Select("id, metric_type, delta, value").
+		From("metrics").
+		Where("id = ?", id).
+		ToSql()
+	if err != nil {
+		return nil, fmt.Errorf("PgMetricRepo - GetByID - r.builder: %w", err)
+	}
 
-	m, ok := r.db[id]
-	if !ok {
+	var m models.Metrics
+
+	err = persistent.Retry(ctx, func(ctx context.Context) error {
+		return r.pool.QueryRow(ctx, q, args...).Scan(
+			&m.ID, &m.MType, &m.Delta, &m.Value,
+		)
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, models.ErrMetricNotFound
 	}
-
-	snapshot := *m
-	return &snapshot, nil
-}
-
-func (r *Repo) GetAll(ctx context.Context) map[string]*models.Metrics {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	res := make(map[string]*models.Metrics, len(r.db))
-
-	for k, v := range r.db {
-		if v == nil {
-			res[k] = nil
-			continue
-		}
-
-		metric := *v
-
-		if v.Delta != nil {
-			metric.Delta = new(*v.Delta)
-		}
-
-		if v.Value != nil {
-			metric.Value = new(*v.Value)
-		}
-
-		res[k] = &metric
+	if err != nil {
+		return nil, fmt.Errorf("PgMetricRepo - GetByID - r.pool.QueryRow: %w", err)
 	}
 
-	return res
+	return &m, nil
 }
 
-func (r *Repo) Update(ctx context.Context, metric *models.Metrics) models.Metrics {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	m, ok := r.db[metric.ID]
-	if !ok {
-		r.db[metric.ID] = metric
-
-		return *metric
+func (r *Repo) GetAll(ctx context.Context) (map[string]*models.Metrics, error) {
+	sql, args, err := r.builder.
+		Select("id, metric_type, delta, value").
+		From("metrics").
+		ToSql()
+	if err != nil {
+		return nil, fmt.Errorf("PgMetricRepo - GetAll - r.builder: %w", err)
 	}
 
-	switch m.MType {
-	case models.Counter:
-		if m.Delta != nil && metric.Delta != nil {
-			res := *m.Delta + *metric.Delta
+	result := make(map[string]*models.Metrics)
 
-			m.Delta = new(res)
-		}
-	case models.Gauge:
-		m.Value = metric.Value
-	}
-
-	return *m
-}
-
-func (r *Repo) Collect(ctx context.Context, metrics map[string]*models.Metrics) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	for k, v := range metrics {
-		if _, ok := r.db[k]; !ok {
-			r.db[k] = v
-
-			continue
+	err = persistent.Retry(ctx, func(ctx context.Context) error {
+		rows, err := r.pool.Query(ctx, sql, args...)
+		if err != nil {
+			return fmt.Errorf("PgMetricRepo - GetAll - r.pool.Query: %w", err)
 		}
 
-		curr := r.db[k]
+		defer rows.Close()
 
-		switch curr.MType {
-		case models.Counter:
-			if curr.Delta != nil && v.Delta != nil {
-				res := *curr.Delta + *v.Delta
+		metrics := make(map[string]*models.Metrics)
 
-				curr.Delta = new(res)
+		for rows.Next() {
+			var m models.Metrics
+
+			if err := rows.Scan(&m.ID, &m.MType, &m.Delta, &m.Value); err != nil {
+				return fmt.Errorf("PgMetricRepo - GetAll - rows.Scan: %w", err)
 			}
-		case models.Gauge:
-			curr.Value = v.Value
+
+			metrics[m.ID] = &m
+
 		}
 
-		r.db[k] = curr
+		if err := rows.Err(); err != nil {
+			return fmt.Errorf("PgMetricRepo - GetAll - rows.Err: %w", err)
+		}
+
+		result = metrics
+
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
+
+	return result, nil
 }
 
-func (r *Repo) Consume(ctx context.Context, id string, sent int64) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	curr, ok := r.db[id]
-	if !ok || curr.Delta == nil {
-		return
+func (r *Repo) Update(ctx context.Context, metric *models.Metrics) (models.Metrics, error) {
+	q, args, err := r.builder.
+		Insert("metrics").
+		Columns("id, metric_type, delta, value").
+		Values(metric.ID, metric.MType, metric.Delta, metric.Value).
+		Suffix(`
+		ON CONFLICT (id) DO UPDATE SET
+			delta = metrics.Delta + EXCLUDED.delta,
+			value = EXCLUDED.value,
+			updated_at = NOW()
+		WHERE metrics.metric_type = EXCLUDED.metric_type
+		RETURNING id, metric_type, delta, value
+	`).
+		ToSql()
+	if err != nil {
+		return models.Metrics{}, fmt.Errorf("PgMetricRepo - Update - r.builder: %w", err)
 	}
 
-	res := max(*curr.Delta-sent, 0)
+	var m models.Metrics
 
-	curr.Delta = new(res)
+	err = persistent.WithTx(ctx, r.pool, func(ctx context.Context, tx pgx.Tx) error {
+		return tx.QueryRow(ctx, q, args...).Scan(&m.ID, &m.MType, &m.Delta, &m.Value)
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return models.Metrics{}, models.ErrMetricTypeConflict
+	}
+	if err != nil {
+		return models.Metrics{}, fmt.Errorf("PgMetricRepo - Update - tx.QueryRow: %w", err)
+	}
+
+	return m, nil
+}
+
+func (r *Repo) Updates(ctx context.Context, metrics []models.Metrics) error {
+	slices.SortStableFunc(metrics, func(a, b models.Metrics) int {
+		return cmp.Compare(a.ID, b.ID)
+	})
+
+	err := persistent.WithTx(ctx, r.pool, func(ctx context.Context, tx pgx.Tx) error {
+		for _, m := range metrics {
+			q, args, err := r.builder.
+				Insert("metrics").
+				Columns("id, metric_type, delta, value").
+				Values(m.ID, m.MType, m.Delta, m.Value).
+				Suffix(`
+				ON CONFLICT (id) DO UPDATE SET
+					delta = metrics.Delta + EXCLUDED.delta,
+					value = EXCLUDED.value,
+					updated_at = NOW()
+				WHERE metrics.metric_type = EXCLUDED.metric_type
+			`).
+				ToSql()
+			if err != nil {
+				return fmt.Errorf("PgMetricRepo - Updates - r.builder: %w", err)
+			}
+
+			tag, err := tx.Exec(ctx, q, args...)
+			if err != nil {
+				return fmt.Errorf("PgMetricRepo - Updates - tx.Exec: %w", err)
+			}
+
+			if tag.RowsAffected() == 0 {
+				return fmt.Errorf("metric %s: %w", m.ID, models.ErrMetricTypeConflict)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("PgMetricRepo - Updates - persistent.WithTx: %w", err)
+	}
+
+	return nil
 }
