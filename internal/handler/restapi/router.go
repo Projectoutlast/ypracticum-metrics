@@ -7,12 +7,12 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
-func NewRouter(mux *chi.Mux, m v1.Metric, l logger.Interface) {
+func NewRouter(mux *chi.Mux, m v1.Metric, p v1.Pinger, l logger.Interface) {
 
 	mdlwr := middleware.New(l)
 
 	mux.Use(mdlwr.RequestLogger)
 	mux.Use(mdlwr.GzipHandle)
 
-	v1.NewRoutes(mux, m, l)
+	v1.NewRoutes(mux, m, p, l)
 }

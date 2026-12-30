@@ -1,58 +1,58 @@
 package v1
 
 import (
-	"io"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
+	"github.com/Projectoutlast/ypracticum-metrics/internal/handler/restapi/v1/mock"
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
 )
 
-func TestV1_ping(t *testing.T) {
-	type want struct {
-		code        int
-		response    string
-		contentType string
-	}
+func TestV1_pingSuccess(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	p := mock.NewMockPinger(ctrl)
 
-	api := &V1{}
+	p.EXPECT().Ping(gomock.Any()).Return(nil)
 
-	tests := []struct {
-		name string
-		want want
-	}{
-		{
-			name: "",
-			want: want{
-				code:        200,
-				response:    `{"status":"ok"}`,
-				contentType: "application/json",
-			},
-		},
-	}
+	api := &V1{p: p}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			req := httptest.NewRequest(http.MethodGet, "/ping", nil)
+	req := httptest.NewRequest(http.MethodGet, "/ping", nil)
 
-			w := httptest.NewRecorder()
+	w := httptest.NewRecorder()
 
-			api.ping(w, req)
+	api.ping(w, req)
 
-			res := w.Result()
+	res := w.Result()
 
-			assert.Equal(t, res.StatusCode, tt.want.code)
+	assert.Equal(t, res.StatusCode, 200)
 
-			defer res.Body.Close()
+	defer res.Body.Close()
+}
 
-			resBody, err := io.ReadAll(res.Body)
+func TestV1_pingFailed(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	p := mock.NewMockPinger(ctrl)
 
-			require.NoError(t, err)
+	p.EXPECT().Ping(gomock.Any()).Return(fmt.Errorf("something went wrong"))
 
-			assert.JSONEq(t, tt.want.response, string(resBody))
-			assert.Equal(t, res.Header.Get("Content-Type"), tt.want.contentType)
-		})
-	}
+	l := mock.NewMockInterface(ctrl)
+
+	l.EXPECT().Error(gomock.Any(), gomock.Any(), gomock.Any())
+
+	api := &V1{p: p, l: l}
+
+	req := httptest.NewRequest(http.MethodGet, "/ping", nil)
+
+	w := httptest.NewRecorder()
+
+	api.ping(w, req)
+
+	res := w.Result()
+
+	assert.Equal(t, res.StatusCode, 500)
+
+	defer res.Body.Close()
 }

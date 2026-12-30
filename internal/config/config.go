@@ -9,9 +9,10 @@ import (
 
 type (
 	Config struct {
-		App   app
-		HTTP  server
-		Agent agent
+		App      app
+		HTTP     server
+		Agent    agent
+		Dadabase db
 	}
 
 	app struct {
@@ -29,6 +30,11 @@ type (
 		ServerAddr     string `env:"ADDRESS"`
 		ReportInterval int    `env:"REPORT_INTERVAL"`
 		PollInterval   int    `env:"POLL_INTERVAL"`
+		ID             string `env:"AGENT_ID"`
+	}
+
+	db struct {
+		DSN string `env:"DATABASE_DSN"`
 	}
 )
 
@@ -42,8 +48,9 @@ func GetServerConfig() (*Config, error) {
 	flagLogLevel := flag.String("l", "debug", "уровень логирования")
 	flagAddr := flag.String("a", "localhost:8080", "адрес HTTP сервера")
 	flagStoreInterval := flag.Int("i", 300, "Интервал в секундах, по истечении которого текущие показания сервера сохраняются на диск")
-	flagFileStoragePath := flag.String("f", "metrics", "Путь до файла, куда сохраняются текущие значения метрик")
+	flagFileStoragePath := flag.String("f", "", "Путь до файла, куда сохраняются текущие значения метрик")
 	flagRestore := flag.Bool("r", false, "значение определяющее, следует ли загружать значения из указанного файла при старте сервера.")
+	flagDBDSN := flag.String("d", "", "строка адреса подключения к БД")
 
 	flag.Parse()
 
@@ -67,6 +74,10 @@ func GetServerConfig() (*Config, error) {
 		cfg.HTTP.Restore = *flagRestore
 	}
 
+	if _, ok := os.LookupEnv("DATABASE_DSN"); !ok {
+		cfg.Dadabase.DSN = *flagDBDSN
+	}
+
 	return &cfg, nil
 }
 
@@ -81,6 +92,8 @@ func GetAgentConfig() (*Config, error) {
 	flagAddr := flag.String("a", "localhost:8080", "адрес HTTP эндпоинта сервера сбора метрик")
 	flagReportInterval := flag.Int("r", 10, "частота отправки метрик на сервер")
 	flagPollInterval := flag.Int("p", 2, "частота опроса метрик")
+	flagDBDSN := flag.String("d", "", "строка адреса подключения к БД")
+	flagAgentID := flag.String("agent-id", "", "stable agent identifier for PostgreSQL storage")
 
 	flag.Parse()
 
@@ -100,5 +113,21 @@ func GetAgentConfig() (*Config, error) {
 		cfg.Agent.PollInterval = *flagPollInterval
 	}
 
+	if _, ok := os.LookupEnv("DATABASE_DSN"); !ok {
+		cfg.Dadabase.DSN = *flagDBDSN
+	}
+
+	if _, ok := os.LookupEnv("AGENT_ID"); !ok {
+		cfg.Agent.ID = *flagAgentID
+	}
+
 	return &cfg, nil
+}
+
+func (c *Config) UsePostgres() bool {
+	return c.Dadabase.DSN != ""
+}
+
+func (c *Config) UseFileStorage() bool {
+	return !c.UsePostgres() && c.HTTP.FileStoragePath != ""
 }
